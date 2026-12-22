@@ -10,7 +10,7 @@ financial investigations.**
 ![React](https://img.shields.io/badge/Frontend-React-61DAFB)
 ![Firebase](https://img.shields.io/badge/Auth-Firebase-FFCA28)
 ![Machine Learning](https://img.shields.io/badge/Research-Scikit--learn-orange)
-![Release](https://img.shields.io/badge/Stable-v10.0.0-blue)
+![Release](https://img.shields.io/badge/Local%20build-v11.2.0-blue)
 ![Status](<https://img.shields.io/badge/Status-Academic%20Prototype-green>)
 
 ---
@@ -452,8 +452,11 @@ configured services, and the selected release.
 
 | Version | Summary                                                                                                          |
 | ------- | ---------------------------------------------------------------------------------------------------------------- |
-| v10.0.0 | Firebase authentication, transaction sandbox, investigations and Multi-AI Copilot                                |
+| v10.0.0 | Firebase authentication, transaction sandbox, investigations and Gemini Copilot                                      |
 | v11.0.0 | In development: AI history, provider reliability, monitoring, reporting, notifications and security improvements |
+| v11.2.0 | Gemini-only Copilot reliability, sandbox model diagnostics and synthetic review-capacity research                |
+
+The review-capacity report compares a Random Forest with a largest-payment review rule under a fixed daily review limit. It uses independent generated sandbox queues and is educational research, not validated UPI fraud performance. See [the experiment notes](docs/REVIEW_CAPACITY.md) and run instructions in [START_HERE.md](START_HERE.md).
 
 See GitHub Releases for published stable versions.
 

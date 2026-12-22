@@ -1,0 +1,8 @@
+cohort,day_no,budget,transactions,fraud_cases,reviews,model_found,amount_found,overlap
+test,8,100,1000,73,100,28,19,46
+test,9,100,1000,82,100,25,23,48
+test,10,100,1000,76,100,18,20,50
+test,11,100,1000,81,100,24,20,54
+test,12,100,1000,70,100,26,19,50
+test,13,100,1000,72,100,24,21,45
+test,14,100,1000,69,100,24,17,45

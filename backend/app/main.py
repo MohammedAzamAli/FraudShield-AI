@@ -16,6 +16,7 @@ import csv
 import hmac
 import time
 from dataclasses import replace
+from functools import lru_cache
 from uuid import uuid4
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,7 +49,7 @@ from .security import current_user, require_role
 app = FastAPI(
     title="FraudShield AI — Financial Fraud Detection Platform",
     description="Production-inspired financial fraud detection, deep learning anomaly scoring, multi-agent investigation, and explainable AI.",
-    version="11.0.0"
+    version="11.2.0"
 )
 
 app.add_middleware(
@@ -250,7 +251,7 @@ def serialize_tx(t: Transaction, risk_assessment: Optional[RiskAssessment] = Non
         "review_status": t.review_status,
         "reviewer_note": t.reviewer_note,
         "assigned_to": t.assigned_to,
-        "model": "production-ensemble-v1"
+        "model": ("synthetic-network-demo:" + t.scenario_type[8:]) if (t.scenario_type or "").startswith("network:") else "production-ensemble-v1"
     }
     if risk_assessment:
         data["risk_assessment"] = {
@@ -277,7 +278,7 @@ def health():
         "platform": "FraudShield AI Enterprise",
         "mode": "sandbox",
         "storage": "persistent",
-        "version": "11.0.0",
+        "version": "11.2.0",
         "models_loaded": {
             "ml_ensemble": (models_dir / "production_ml_pipeline.joblib").exists(),
             "dl_autoencoder": (models_dir / "production_dl_autoencoder.pt").exists(),
@@ -324,6 +325,27 @@ def _load_sandbox_metrics_report():
 def sandbox_metrics():
     return _load_sandbox_metrics_report()
 
+
+@app.get("/api/ml/review-capacity.csv")
+def review_capacity_csv(cohort: Literal["validation", "test"] = "test",
+                        budget: int = Query(default=100, ge=1, le=1000)):
+    """Export aggregated synthetic review results, never transaction records."""
+    report = _load_sandbox_metrics_report().get("review_capacity")
+    if not report:
+        raise HTTPException(503, "Run python ml/train_sandbox.py before exporting review-capacity results.")
+    rows = [row for row in report["days"] if row["cohort"] == cohort and row["budget"] == budget]
+    if not rows:
+        raise HTTPException(422, "This review limit is unavailable for the selected cohort.")
+    output = io.StringIO(newline="")
+    fields = ("cohort", "day_no", "budget", "transactions", "fraud_cases", "reviews",
+              "model_found", "amount_found", "overlap")
+    writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    filename = f"fraudshield_synthetic_{cohort}_top{budget}.csv"
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
 # ----------------- Core Ingestion & Analysis -----------------
 CITY_STATE = {
     "mumbai": "Maharashtra", "bengaluru": "Karnataka", "bangalore": "Karnataka",
@@ -352,7 +374,6 @@ def _first_merchant_visit(req: PaymentRequest, customer, beneficiary) -> bool:
 @app.post("/api/analyze")
 async def analyze_payment(req: PaymentRequest, db: Session = Depends(db_session)):
     """Full-tier production risk analysis of an incoming transaction."""
-    print("DEBUG 1: Starting analyze_payment", flush=True)
     sender_upi = req.sender_upi or "rahul.sharma@okaxis"
     customer = get_or_create_customer(sender_upi)
     beneficiary = get_or_create_beneficiary(req.recipient_upi)
@@ -368,7 +389,6 @@ async def analyze_payment(req: PaymentRequest, db: Session = Depends(db_session)
     new_rec = first_merchant_visit
     geo_flag = _transaction_geo_flag(customer, req.transaction_state, req.geo_flag)
 
-    print("DEBUG 2: Building features", flush=True)
     features_df = build_feature_vector(
         amount=req.amount,
         customer=customer,
@@ -386,16 +406,12 @@ async def analyze_payment(req: PaymentRequest, db: Session = Depends(db_session)
     seq_window = build_temporal_sequence_window(customer, req.amount, features_df)
 
     # 1. Model Inference
-    print("DEBUG 3: Running ML inference", flush=True)
     ml_engine = get_ml_engine()
     ml_output = ml_engine.predict_ml(features_df)
-    print("DEBUG 4: Running DL AE inference", flush=True)
     dl_ae_output = ml_engine.predict_dl_anomaly(features_df)
-    print("DEBUG 5: Running DL Seq inference", flush=True)
     dl_seq_output = ml_engine.predict_dl_sequence(seq_window)
 
     # 2. Centralized Risk Engine
-    print("DEBUG 6: Evaluating risk engine", flush=True)
     risk_res = evaluate_transaction_risk(
         features=features_df,
         customer=customer,
@@ -415,7 +431,6 @@ async def analyze_payment(req: PaymentRequest, db: Session = Depends(db_session)
     # 3. Multi-Agent Investigation if High/Critical
     agent_inv_res = None
     if risk_res["risk_tier"] in ["HIGH", "CRITICAL"]:
-        print("DEBUG 7: Running agent investigation", flush=True)
         orchestrator = get_investigation_orchestrator()
         tx_dict = {
             "id": tx_id, "amount": req.amount, "recipient_upi": req.recipient_upi,
@@ -433,7 +448,6 @@ async def analyze_payment(req: PaymentRequest, db: Session = Depends(db_session)
         )
 
     # 4. Database Persistence
-    print("DEBUG 8: Saving to database", flush=True)
     tx = Transaction(
         id=tx_id,
         timestamp=now,
@@ -882,7 +896,7 @@ def inspect_qr(req: QRRequest):
     is_blacklisted = False
     if ben and ben.is_blacklisted:
         is_blacklisted = True
-        warnings.append("ALERT: Payee VPA is flagged on national fraud blacklist!")
+        warnings.append("ALERT: Payee appears on the synthetic sandbox watchlist.")
     elif any(w in payee.lower() for w in ["crypto", "reward", "lottery", "cashback"]):
         warnings.append("Payee VPA contains high-risk promotional scam keywords")
 
@@ -893,7 +907,7 @@ def inspect_qr(req: QRRequest):
         "is_blacklisted": is_blacklisted,
         "warnings": warnings,
         "verified": ben is not None and ben.verification_status == "verified",
-        "note": "QR inspector parses payload and matches against fraud blacklist registry."
+        "note": "This sandbox checks the URI and sample payees only. Real account ownership is unverified."
     }
 
 # ----------------- Gemini Copilot Service Routes -----------------
@@ -998,11 +1012,12 @@ def ai_screenshot(body: AIScreenshotRequest, actor=Depends(require_role("admin",
     return _live_gemini(gemini.analyze_screenshot, body.image_base64, body.mime_type, body.description)
 
 # ----------------- Backward Compatibility Helpers -----------------
+@lru_cache(maxsize=1)
 def load_sandbox_model():
     import joblib
     path = Path(__file__).resolve().parents[1] / "models" / "sandbox_pipeline.joblib"
     if not path.exists():
-        path = Path(__file__).resolve().parents[1] / "models" / "production_ml_pipeline.joblib"
+        raise HTTPException(503, "Run python ml/train_sandbox.py to generate the six-feature research model.")
     return joblib.load(path)
 
 # ----------------- Include Advanced & Network Routers -----------------
@@ -1014,10 +1029,14 @@ app.include_router(network_router)
 
 # Provide fallback legacy admin review endpoint
 @app.patch("/api/cases/{transaction_id}")
-def legacy_case_review(transaction_id: str, review: ReviewRequest, db: Session = Depends(db_session)):
+def legacy_case_review(transaction_id: str, review: ReviewRequest,
+                       actor: User = Depends(require_role("admin")), db: Session = Depends(db_session)):
     t = db.get(Transaction, transaction_id)
     if not t:
         raise HTTPException(404, "Case not found")
+    db.add(CaseAudit(id=str(uuid4()), transaction_id=t.id, actor_id=actor.id,
+                     action="STATUS_CHANGE", previous_status=t.review_status,
+                     new_status=review.status, note=review.note))
     t.review_status = review.status
     t.reviewer_note = review.note
     db.commit()
