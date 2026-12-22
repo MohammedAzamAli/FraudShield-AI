@@ -1,5 +1,6 @@
 """Role-based authentication for local academic sandbox. Never embed secrets in the frontend."""
 import os
+import secrets
 from datetime import datetime,timezone,timedelta
 from uuid import uuid4
 import jwt
@@ -13,11 +14,12 @@ from .db import User,SessionLocal
 
 bearer=HTTPBearer(auto_error=False)
 passwords=PasswordHasher()
+_LOCAL_SESSION_KEY = secrets.token_urlsafe(48)
 
 def secret():
     value = os.getenv('JWT_SECRET', '').strip()
     if len(value) < 32:
-        return 'fraudshield-ai-default-production-key-32-chars-long'
+        return _LOCAL_SESSION_KEY
     return value
 
 def verify_password(raw,stored):

@@ -47,3 +47,9 @@ Thumbs.db
 # Temporary files
 tmp/
 temp/
+
+# Generated release packages
+/release/*.zip
+
+# Generated offline dashboard
+/FraudShield_Review.html

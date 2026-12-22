@@ -1,12 +1,13 @@
 {
-  "name": "fraudshield-ai-v7",
-  "version": "7.0.0",
+  "name": "fraudshield-ai",
+  "version": "11.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:review": "node build-preview.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -7,4 +7,5 @@ const config = {
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
-export const auth = getAuth(initializeApp(config));
+const isConfigured = Object.values(config).every(Boolean);
+export const auth = isConfigured ? getAuth(initializeApp(config)) : null;
